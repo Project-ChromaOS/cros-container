@@ -1,8 +1,21 @@
 # cros-container
 
+[![CI](https://github.com/Project-ChromaOS/cros-container/actions/workflows/ci.yml/badge.svg)](https://github.com/Project-ChromaOS/cros-container/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Arch: ARM64](https://img.shields.io/badge/Arch-ARM64-informational)
+
 **Native `pivot_root` + namespace Linux container daemon replacing `crosvm` / Termina VM for ChromiumOS & FydeOS on ARM64 hardware.**
 
-Part of [**Project ChromaOS**](https://github.com/Project-ChromaOS).
+Part of [**Project ChromaOS**](https://github.com/Project-ChromaOS) · [**Docs**](https://github.com/Project-ChromaOS/docs/blob/main/04-containers-and-arc.md)
+
+```mermaid
+flowchart LR
+  Chrome["ChromeOS Settings / Launcher / Terminal"] -->|D-Bus| Daemon["cros_containerd.py (DlcService, Concierge, Cicerone, Seneschal)"]
+  Daemon -->|unshare + pivot_root| Guest["Debian 13 ARM64 (/mnt/stateful_partition/debian13)"]
+  HostGPU["Host /dev/dri + /run/chrome/wayland-0 + CRAS"] -->|bind mount + dynamic GID/ICD| Guest
+  Guest --> Wayland["Native Wayland Apps"]
+  Guest --> X11["xwayland-run (Xwayland + openbox) -> Wine/Proton/Steam"]
+```
 
 ## Why `cros-container`?
 
