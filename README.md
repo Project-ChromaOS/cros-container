@@ -1,0 +1,27 @@
+# cros-container
+
+**Native `pivot_root` + namespace Linux container daemon replacing `crosvm` / Termina VM for ChromiumOS & FydeOS on ARM64 hardware.**
+
+Part of [**Project ChromaOS**](https://github.com/Project-ChromaOS).
+
+## Why `cros-container`?
+
+On many unlocked Android devices running mainline-based kernels, `crosvm` / KVM (`protected KVM` or `gunyah`) is unavailable, unstable, or forces software/virtualized GPU overhead. **`cros-container`** implements ChromeOS's native D-Bus control plane (`DlcService` proxy, `VmConcierge`, `VmCicerone`, `Seneschal`, `vsh`) directly in a lightweight host daemon backed by `unshare` + `pivot_root` namespaces — giving native host GPU acceleration (Vulkan/Mesa/Wayland/Xwayland), zero VM RAM tax, and full ChromeOS Launcher / Terminal / `.deb` integration.
+
+## Key Features
+
+- **Zero-config Debian 13 (`trixie`) ARM64 Auto-Bootstrap**: Clicking *Turn on Linux* in ChromeOS Settings automatically downloads the official LXC Debian 13 ARM64 rootfs (`images.linuxcontainers.org` / TUNA mirror) and configures Wayland, PulseAudio/CRAS, Mesa Vulkan/EGL, and `chronos` sudoer user.
+- **Portable Hardware & GPU Discovery**: Automatically probes host device GIDs (`video`, `audio`, `input`, `uinput`, `hidraw`, `dri`) and container Vulkan ICD manifests (`freedreno`, `panfrost`, `lavapipe`, etc.) with zero board-specific hardcoding.
+- **Native Wayland + Xwayland Integration**: Seamless desktop `.desktop` icon synchronization, MyFiles sharing (`Seneschal`), `.deb` GUI installer (`InstallLinuxPackage`), and `xwayland-run` routing for Wine/Proton/Steam workloads.
+
+## Quick Install / Usage
+
+```bash
+# Install onto a live FydeOS/ChromiumOS root (with rootfs remounted rw)
+sudo bash install.sh / /mnt/stateful_partition
+
+# Or pre-bootstrap Debian 13 rootfs manually / offline
+sudo /usr/local/bin/cros-container-bootstrap --start
+# Or from a local tarball:
+sudo /usr/local/bin/cros-container-bootstrap --tarball /path/to/rootfs.tar.xz --start
+```
