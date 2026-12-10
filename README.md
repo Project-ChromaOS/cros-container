@@ -24,4 +24,27 @@ sudo bash install.sh / /mnt/stateful_partition
 sudo /usr/local/bin/cros-container-bootstrap --start
 # Or from a local tarball:
 sudo /usr/local/bin/cros-container-bootstrap --tarball /path/to/rootfs.tar.xz --start
+
+# Inspect status or restart container anchor cleanly
+sudo /usr/local/bin/cros-container-bootstrap --status
+sudo /usr/local/bin/cros-container-bootstrap --restart
+```
+
+## X11 / Gaming Bridge (`xwayland-run`)
+
+For legacy X11 apps, Wine/Proton games, or Steam inside the container that benefit from an isolated Xwayland display (`:10..:49`) with `openbox`:
+
+```bash
+xwayland-run steam
+# or explicit resolution
+xwayland-run -w 1920 -h 1200 glxgears
+```
+
+`cros-container` installs `/usr/local/bin/xwayland-run` automatically both during `bootstrap_rootfs()` and in `ensure_mounts()` for pre-baked rootfs images.
+
+## Verification
+
+```bash
+python3 -m unittest discover -s tests -v
+bash -n install.sh && sh -n guest/xwayland-run
 ```
