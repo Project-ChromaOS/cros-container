@@ -61,3 +61,7 @@ xwayland-run -w 1920 -h 1200 glxgears
 python3 -m unittest discover -s tests -v
 bash -n install.sh && sh -n guest/xwayland-run
 ```
+
+## Community
+
+- **QQ Group (交流群)**: `1092274657`
