@@ -1,4 +1,4 @@
-import configparser
+from desktop import Desktop
 import glob
 import os
 import re
@@ -20,9 +20,49 @@ DEFAULT_MIRRORS = [
 ]
 
 
-class ContainerManager:
+def make_manager():
+    if os.path.isfile(os.path.join(os.path.dirname(__file__), "mapped.conf")):
+        from mapped import MappedContainerManager
+        return MappedContainerManager()
+    return ContainerManager()
+
+
+def update_resolver(root_dir):
+    path = os.path.join(root_dir, "etc/resolv.conf")
+    try:
+        with open("/etc/resolv.conf", "rb") as source:
+            data = source.read()
+    except FileNotFoundError:
+        data = b""
+    if os.path.islink(path):
+        os.unlink(path)
+    with open(path, "wb") as destination:
+        destination.write(data)
+
+
+class ContainerManager(Desktop):
+    cid = 3
+
+    def sftp_port(self):
+        return 0
+
+    @property
+    def desktop_root(self):
+        return ROOT_MNT
+
     def __init__(self):
         self.username = self._detect_existing_user()
+
+    def is_installed(self):
+        return all(os.path.isfile(os.path.join(ROOT_SRC, relative)) for relative in (
+            "usr/bin/bash", "usr/bin/python3", "usr/bin/dbus-daemon", "usr/bin/setpriv",
+            "usr/bin/sudo", "etc/profile.d/cros-env.sh"))
+
+    def refresh_resolver(self):
+        pass
+
+    def retire(self):
+        pass
 
     def _detect_existing_user(self):
         passwd_path = os.path.join(ROOT_SRC, "etc/passwd")
@@ -151,7 +191,7 @@ class ContainerManager:
 
     def bootstrap_rootfs(self, tarball_path=None, progress_cb=None):
         """Install Debian 13 ARM64 container rootfs if not already present."""
-        if os.path.exists(os.path.join(ROOT_SRC, "bin/bash")):
+        if self.is_installed():
             if progress_cb:
                 progress_cb(100, "Debian 13 rootfs already installed")
             return
@@ -198,9 +238,7 @@ class ContainerManager:
         if progress_cb:
             progress_cb(75, "Configuring user, Wayland, and desktop packages...")
 
-        resolv = os.path.join(ROOT_SRC, "etc/resolv.conf")
-        with open(resolv, "w", encoding="utf-8") as f:
-            f.write("nameserver 223.5.5.5\nnameserver 114.114.114.114\nnameserver 1.1.1.1\n")
+        update_resolver(ROOT_SRC)
 
         profile_d = os.path.join(ROOT_SRC, "etc/profile.d")
         os.makedirs(profile_d, exist_ok=True)
@@ -236,7 +274,7 @@ class ContainerManager:
                 f"groupadd -f -g 1000 {DEFAULT_USER} || true\n"
                 f"id -u {DEFAULT_USER} >/dev/null 2>&1 || useradd -m -u 1000 -g 1000 -G sudo,wayland,cras,video,audio -s /bin/bash {DEFAULT_USER}\n"
                 "apt-get update && apt-get install -y --no-install-recommends "
-                "sudo locales dbus ca-certificates curl "
+                "python3 sudo locales dbus ca-certificates curl "
                 "mesa-vulkan-drivers libegl-mesa0 libgl1-mesa-dri "
                 "xwayland openbox pulseaudio-utils xdg-utils && "
                 "sed -i 's/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen || true && "
@@ -251,6 +289,8 @@ class ContainerManager:
                 subprocess.run(["umount", "-l", dst], check=False)
 
         self._install_guest_helpers(ROOT_SRC)
+        if not self.is_installed():
+            raise RuntimeError("Debian setup failed: missing required guest programs")
         self.username = self._detect_existing_user()
         if progress_cb:
             progress_cb(100, "Debian 13 container ready")
@@ -305,9 +345,7 @@ class ContainerManager:
                 if not self._is_mountpoint(dst):
                     subprocess.run(["mount", "--bind", host_myfiles, dst], check=False)
 
-        resolv = os.path.join(ROOT_MNT, "etc/resolv.conf")
-        with open(resolv, "w", encoding="utf-8") as f:
-            f.write("nameserver 223.5.5.5\nnameserver 114.114.114.114\nnameserver 1.1.1.1\n")
+        update_resolver(ROOT_MNT)
 
     def get_anchor_pid(self):
         if os.path.exists(PID_FILE):
@@ -570,87 +608,7 @@ class ContainerManager:
             ]
         return subprocess.run(cmd, capture_output=True, text=True)
 
-    def desktop_app_dirs(self):
-        dirs = [
-            os.path.join(ROOT_MNT, "usr/share/applications"),
-            os.path.join(ROOT_MNT, "usr/local/share/applications"),
-        ]
-        dirs.extend(sorted(glob.glob(f"{ROOT_MNT}/opt/apps/*/entries/applications")))
-        return [d for d in dirs if os.path.isdir(d)]
-
-    def scan_desktop_apps(self):
-        apps = []
-        seen_ids = set()
-        for app_dir in self.desktop_app_dirs():
-            for fname in sorted(os.listdir(app_dir)):
-                if not fname.endswith(".desktop"):
-                    continue
-                did = fname[:-8]
-                if did in seen_ids:
-                    continue
-                fpath = os.path.join(app_dir, fname)
-                cp = configparser.ConfigParser(interpolation=None)
-                try:
-                    cp.read(fpath, encoding="utf-8")
-                except Exception:
-                    continue
-                if "Desktop Entry" not in cp:
-                    continue
-                de = cp["Desktop Entry"]
-                if de.get("Type") != "Application":
-                    continue
-                if de.get("NoDisplay", "").lower() == "true" or de.get("Hidden", "").lower() == "true":
-                    continue
-                if de.get("Terminal", "").lower() == "true":
-                    continue
-                seen_ids.add(did)
-                name = de.get("Name[zh_CN]") or de.get("Name", did)
-                exec_cmd = de.get("Exec", "")
-                icon = de.get("Icon", "")
-                wm_class = de.get("StartupWMClass", "")
-                mimes = [m for m in de.get("MimeType", "").split(";") if m]
-                apps.append({
-                    "desktop_file_id": did,
-                    "name": name,
-                    "exec": exec_cmd,
-                    "icon": icon,
-                    "wm_class": wm_class,
-                    "categories": de.get("Categories", ""),
-                    "mime_types": mimes,
-                    "no_display": False,
-                })
-        return apps
-
-    def find_icon_png(self, icon_name):
-        if not icon_name:
-            return b""
-        if icon_name.startswith("/"):
-            p = os.path.join(ROOT_MNT, icon_name.lstrip("/"))
-            if os.path.isfile(p) and p.lower().endswith((".png", ".svg")):
-                return open(p, "rb").read()
-        stem = icon_name[:-4] if icon_name.lower().endswith((".png", ".svg", ".xpm")) else icon_name
-        patterns = [
-            f"{ROOT_MNT}/usr/share/icons/hicolor/256x256/apps/{stem}.png",
-            f"{ROOT_MNT}/usr/share/icons/hicolor/128x128/apps/{stem}.png",
-            f"{ROOT_MNT}/usr/share/icons/hicolor/96x96/apps/{stem}.png",
-            f"{ROOT_MNT}/usr/share/icons/hicolor/64x64/apps/{stem}.png",
-            f"{ROOT_MNT}/usr/share/icons/hicolor/48x48/apps/{stem}.png",
-            f"{ROOT_MNT}/usr/share/icons/*/*/apps/{stem}.png",
-            f"{ROOT_MNT}/usr/share/pixmaps/{stem}.png",
-            f"{ROOT_MNT}/opt/apps/*/entries/icons/hicolor/*/apps/{stem}.png",
-            f"{ROOT_MNT}/opt/apps/*/entries/icons/{stem}.png",
-            f"{ROOT_MNT}/usr/share/icons/hicolor/scalable/apps/{stem}.svg",
-            f"{ROOT_MNT}/opt/apps/*/entries/icons/hicolor/scalable/apps/{stem}.svg",
-            f"{ROOT_MNT}/usr/share/pixmaps/{stem}.svg",
-        ]
-        for pat in patterns:
-            hits = glob.glob(pat)
-            if hits:
-                with open(hits[0], "rb") as f:
-                    return f.read()
-        return b""
-
-    def share_host_path(self, host_path, guest_subpath):
+    def share_host_path(self, host_path, guest_subpath, writable=True):
         dst = os.path.join(ROOT_MNT, "mnt/chromeos", guest_subpath.lstrip("/"))
         if os.path.isfile(host_path):
             os.makedirs(os.path.dirname(dst), exist_ok=True)

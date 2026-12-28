@@ -21,22 +21,33 @@ if [ -z "$DISP_NUM" ]; then
 fi
 
 export DISPLAY=":${DISP_NUM}"
-Xwayland "$DISPLAY" -geometry "$GEOM" -hidpi -ac -noreset >/dev/null 2>&1 &
-XWL_PID=$!
+export XAUTHORITY
+XAUTHORITY=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/cros-xauth-XXXXXXXX")
 
 cleanup() {
   if [ -n "${OB_PID:-}" ]; then
     kill "$OB_PID" 2>/dev/null || true
   fi
-  kill "$XWL_PID" 2>/dev/null || true
+  if [ -n "${XWL_PID:-}" ]; then
+    kill "$XWL_PID" 2>/dev/null || true
+  fi
+  rm -f "$XAUTHORITY"
 }
 trap cleanup EXIT INT TERM
 
+cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+[ "${#cookie}" -eq 32 ]
+printf 'add %s . %s\n' "$DISPLAY" "$cookie" | xauth -q
+Xwayland "$DISPLAY" -geometry "$GEOM" -hidpi -nolisten tcp -auth "$XAUTHORITY" -noreset &
+XWL_PID=$!
+
 i=0
 while [ ! -S "/tmp/.X11-unix/X${DISP_NUM}" ] && [ "$i" -lt 50 ]; do
+  kill -0 "$XWL_PID" || exit 1
   sleep 0.1
   i=$((i + 1))
 done
+[ -S "/tmp/.X11-unix/X${DISP_NUM}" ] || exit 1
 
 if command -v openbox >/dev/null 2>&1; then
   openbox >/dev/null 2>&1 &
