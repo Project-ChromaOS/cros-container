@@ -16,7 +16,7 @@ jobs:
           python-version: "3.12"
       - name: Syntax and Shell Checks
         run: |
-          python3 -m py_compile lib/cros-container/*.py bin/cros-container-bootstrap tests/*.py
+          python3 -m py_compile lib/cros-container/*.py mapped/*.py bin/cros-container-bootstrap tests/*.py
           bash -n install.sh
           sh -n guest/xwayland-run
       - name: Run Unit Tests
